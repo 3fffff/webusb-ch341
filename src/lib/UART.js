@@ -110,8 +110,10 @@ export class UART extends CH341 {
   }
 
   async stopRx() {
+    if (!this.rxRunning) return;
     const runningPromise = this.rxRunning;
     this.rxRunning = null;
+    this.isRxActive = false
     if (runningPromise) {
       await runningPromise;
     }

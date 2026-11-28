@@ -27,6 +27,8 @@
   import { AS5600 } from "./src/examples/AS5600.js"
   import { ADS1115 } from "./src/examples/ADS1115.js"
   import { ICM20948 } from "./src/examples/ICM20948.js"
+  import { BMP388 } from "./src/examples/BMP388.js"
+
   const ch341 = new CH341()
   document.querySelector("#connect").onclick = async () => {
 
@@ -49,11 +51,40 @@
     //const serial = new UART()
     //const AS5600Addr= 0x36
     //const ads1115Addr = 0x48
-    // const spi = new SPI()
-    // await spi.open(device)
-    // await spi.setSpeed()
-    // const result = await spi.spiStream(0, new Uint8Array([0xEA]))
-    //  console.log(result)
+    /* const spi = new SPI()
+     await spi.open(device)
+     await spi.setSpeed()
+     const bmpBus = {
+       Write8Data: (reg, val) =>
+         spi.spiStream(1, new Uint8Array([reg & 0x7F, val]), true),
+ 
+       Read8Data: async (reg) =>
+         spi.swapByte((await spi.spiStream(1, new Uint8Array([reg | 0x80, 0x00, 0x00]), true))[2]),
+ 
+       ReadData: async (reg, len) => {
+         const tx = new Uint8Array(len + 2);
+         tx[0] = reg | 0x80;
+         const raw = new Uint8Array(await spi.spiStream(1, tx, true));
+ 
+         const data = raw.slice(2).map(byte => spi.swapByte(byte));
+         return data.buffer;
+       },
+ 
+       wait: (ms) => spi.wait(ms)
+     };
+ 
+     const baro = new BMP388(bmpBus);
+     await baro.Init();
+     const { temperature, pressureMmHg, altitude } = await baro.readData();*/
+
+    // console.log({ temperature, pressureMmHg, altitude });
+    //await spi.setupPins(0x3F, 0x0); 
+    // await spi.setupPins(0x3F, 0x04); 
+    //  const rawResponse = await spi.spiStream(0, new Uint8Array([0x80, 0x00]), true);
+    //  console.log(rawResponse)
+    //  const bmpRaw = await spi.spiStream(1, new Uint8Array([0x80, 0x00, 0x00]), true);
+    //  console.log(bmpRaw)
+    //console.log('WHO_AM_I:', '0x' + whoAmI.toString(16));
     const gyro = ICM20948.I2C_ADDR
     const i2c = new I2C()
     // const device = await CH341.requestDevice()

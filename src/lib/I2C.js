@@ -45,34 +45,14 @@ export class I2C extends CH341 {
   async I2CDetect(i2c_addr) {
     const command = new Uint8Array([I2C.I2C, I2C.STA, I2C.OUT, i2c_addr << 1, I2C.STO, I2C.END])
     await this.device.transferOut(this.endpointOut, command);
-    const buffer = await this.receiveBytes()
+    const buffer = await this.receiveBytes(1)
     const result = new Uint8Array(buffer)
     return (result[0] & I2C.OUT) == 0
-  }
-
-  async I2CStart() {
-    const command = new Uint8Array([I2C.I2C, I2C.STA, I2C.END])
-    const result = await this.device.transferOut(this.endpointOut, command);
-    return result
-  }
-
-  async I2CStop() {
-    const command = new Uint8Array([I2C.I2C, I2C.STO, I2C.END])
-    const result = await this.device.transferOut(this.endpointOut, command);
-    return result
   }
 
   async setSpeed(speed) {
     const command = new Uint8Array([I2C.I2C, I2C.SET | I2C.I2CSpeed[speed], I2C.END])
     await this.device.transferOut(this.endpointOut, command);
-  }
-
-  async WriteByte(bb) {
-    const command = new Uint8Array([I2C.I2C, I2C.OUT, bb, I2C.END])
-    await this.device.transferOut(this.endpointOut, command);
-    const request = await this.receiveBytes()
-    const result = new Uint8Array(request)
-    return (result[0] & I2C.OUT) == 0
   }
 
   async Write8Data(reg, bb, reg16bit = false) {
@@ -163,7 +143,7 @@ export class I2C extends CH341 {
   7 Stop bit
   */
   async ReadData(reg, len = 1, reg16bit = false, autoIncReg = true) {
-    const ackCount = reg16bit ? 4 : 3;
+    const ackCount = 1;
     const maxPayload = I2C.MAX_CHUNK - ackCount;
     const output = new Uint8Array(len);
 
@@ -171,28 +151,21 @@ export class I2C extends CH341 {
     let currentReg = reg;
 
     while (offset < len) {
+      const addrBytes = reg16bit
+        ? [this.addr << 1, (currentReg >> 8) & 0xFF, currentReg & 0xFF]
+        : [this.addr << 1, currentReg & 0xFF];
+
       const chunkLen = Math.min(len - offset, maxPayload);
       const readCmd = chunkLen === 1
         ? [I2C.IN]
         : [I2C.IN | (chunkLen - 1), I2C.IN];
 
-      const header = reg16bit
-        ? [
-          I2C.I2C, I2C.STA,
-          I2C.OUT, this.addr << 1,
-          I2C.OUT, (currentReg >> 8) & 0xFF,
-          I2C.OUT, currentReg & 0xFF,
-          I2C.STA,
-          I2C.OUT, (this.addr << 1) | 1
-        ]
-        : [
-          I2C.I2C, I2C.STA,
-          I2C.OUT, this.addr << 1,
-          I2C.OUT, currentReg & 0xFF,
-          I2C.STA,
-          I2C.OUT, (this.addr << 1) | 1
-        ];
-
+      const header = [
+        I2C.I2C, I2C.STA,
+        I2C.OUT | addrBytes.length, ...addrBytes,
+        I2C.STA,
+        I2C.OUT, (this.addr << 1) | 1
+      ]
       const command = new Uint8Array([...header, ...readCmd, I2C.STO, I2C.END]);
 
       await this.device.transferOut(this.endpointOut, command);
@@ -208,13 +181,14 @@ export class I2C extends CH341 {
   }
 
   async WriteData(reg, data, reg16bit = false, autoIncReg = false) {
-    const addrBytes = reg16bit
-      ? [this.addr << 1, (reg >> 8) & 0xFF, reg & 0xFF]
-      : [this.addr << 1, reg & 0xFF];
-
     // (32 - 5 service byte [I2C, STA, OUT|N, STO, END] = 27 bytes for address + data)
-    const maxSinglePayload = 27 - addrBytes.length; // 25 bytes for 8-bits reg, 24 bytes for 16-bits reg
+    const maxSinglePayload = 27 - reg16bit ? 2 : 1; // 25 bytes for 8-bits reg, 24 bytes for 16-bits reg
     for (let offset = 0; offset < data.length; offset += maxSinglePayload) {
+      const currentReg = autoIncReg ? (reg + offset) : reg;
+      const addrBytes = reg16bit
+        ? [this.addr << 1, (currentReg >> 8) & 0xFF, currentReg & 0xFF]
+        : [this.addr << 1, currentReg & 0xFF];
+
       const chunk = data.subarray(offset, offset + maxSinglePayload);
       const totalLen = addrBytes.length + chunk.length;
       const command = new Uint8Array([
@@ -226,24 +200,7 @@ export class I2C extends CH341 {
         I2C.STO,
         I2C.END
       ]);
-      if (autoIncReg) {
-        if (reg16bit) {
-          addrBytes[1] = ((reg + offset) >> 8) & 0xFF
-          addrBytes[2] = (reg + offset) & 0xFF
-        } else {
-          addrBytes[1] = (reg + offset) & 0xFF
-        }
-      }
       await this.device.transferOut(this.endpointOut, command);
-    }
-  }
-
-  async WriteRegAddr(reg, reg16bit) {
-    if (!reg16bit)
-      await this.WriteByte(reg);
-    else {
-      await this.WriteByte((reg >> 8) & 0xFF);//MSB
-      await this.WriteByte(reg & 0xFF);//LSB
     }
   }
 }

@@ -116,6 +116,10 @@ export class CH341 {
               this.endpointIn = elementendpoint.endpointNumber;
               this.endpointInPacketSize = elementendpoint.packetSize;
             }
+            if (elementendpoint.direction === "in" && elementendpoint.type === "interrupt") {
+              this.endpointInt = elementendpoint.endpointNumber;
+              this.endpointIntPacketSize = elementendpoint.packetSize;
+            }
           })
         }
       })
@@ -123,6 +127,8 @@ export class CH341 {
     //reset previous transactions on endpoints
     await this.device.clearHalt('out', this.endpointOut).catch(() => { });
     await this.device.clearHalt('in', this.endpointIn).catch(() => { });
+    if (this.endpointInt) await this.device.clearHalt('in', this.endpointInt).catch(() => { });
+    this.isListeningInt = false;
   }
 
   async setupPin(pin, direction, output) {
@@ -131,7 +137,7 @@ export class CH341 {
   }
 
   //Set direction and output data of D5-D0 on CH341 
-  async setupPins(direction, output, pin) {
+  async setupPins(direction, output) {
     const command = new Uint8Array([CH341.CMD_UIO_STREAM, CH341.CMD_UIO_STM_OUT | (output & 0x3F),// mask for D0-D5
     CH341.CMD_UIO_STM_DIR | (direction & 0x3F), CH341.CMD_UIO_STM_END]);
     await this.device.transferOut(this.endpointOut, command);
@@ -174,6 +180,50 @@ export class CH341 {
 
   async exit() {
     await this.device.close();
+  }
+
+  setupInterruptListener(callback) {
+    if (!this.endpointInt) {
+      throw new Error('Interrupt endpoint not found');
+    }
+    if (this.isListeningInt)
+      return;
+    this.isListeningInt = true;
+
+    const poll = async () => {
+      while (this.isListeningInt && this.device?.opened) {
+        try {
+          const result = await this.device.transferIn(
+            this.endpointInt,
+            this.endpointIntPacketSize
+          );
+          if (result.status === 'ok' && result.data) {
+            const statusBytes = new Uint8Array(result.data.buffer);
+            callback(statusBytes);
+          }
+        } catch (err) {
+          if (this.isListeningInt) {
+            console.error("CH341 interrupt error:", err)
+          }
+          break;
+        }
+      }
+    }
+    this.interruptPoll = poll()
+  }
+
+  async stopInterruptListener() {
+    if (!this.interruptPoll) {
+      return;
+    }
+    this.isListeningInt = false;
+    const promise = this.interruptPoll;
+    this.interruptPoll = null;
+
+    if (this.device?.opened && this.endpointInt) {
+      await this.device.clearHalt('in', this.endpointInt).catch(() => { });
+    }
+    await promise;
   }
 
   async wait(ms) {
